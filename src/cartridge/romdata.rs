@@ -1,6 +1,10 @@
 use bitflags::bitflags;
 #[derive(Debug, Clone, Copy)]
-pub enum Mirroring { Horizontal, Vertical, FourScreen }
+pub enum Mirroring {
+    Horizontal,
+    Vertical,
+    FourScreen,
+}
 
 bitflags! {
     #[derive(Debug, Clone, Copy)]

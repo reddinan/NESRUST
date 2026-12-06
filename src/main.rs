@@ -1,79 +1,55 @@
+use crate::cartridge::Cartridge;
+use crate::memorybus::{MemoryBus, NintendoBus};
+
 mod cartridge;
+mod memorybus;
 
 fn main() {
+    // Loads a rom file that is passed in on the command line or if one is not present, uses the
+    // super mario bros rom that is in the file system. Note that this is for education only
+    // do not distribute the rom file and if you enjoy the game buy it.
     let path = std::env::args()
         .nth(1)
         .unwrap_or_else(|| "roms/mario.nes".to_string());
-
     let bytes = std::fs::read(&path).expect("could not read {path}");
-    let mapper = cartridge::load_ines(&bytes);
+    let cartridge = cartridge::load_ines(&bytes).expect("Could not load {path}");
 
+    // Print information about this rom to the console. Not necessary but I used this to learn
+    // the difference between a Box and a dyn. If you use a box here the program won't
+    // compile because you no longer own the cartridge, print_rom_info does
+    print_rom_information(&path, &*cartridge);
 
+    // Instantiates an object that represents the memory bus that connects the CPU to
+    // the rest of the system. We have a MemoryBus insterface with defined
+    // read and write methods so that we can stub this in tests making
+    // unit tests for the cpu easy to make
+    let bus = NintendoBus::new(cartridge);
+
+}
+
+fn print_rom_information(path: &str, cartridge: &dyn Cartridge) {
     println!("Loading {path}");
     println!();
 
     println!("***** Rom Info");
-    let cart = mapper.unwrap();
-    let rom = cart.rom_data();
-    println!("PRG ROM: {} x 16 KB = {} bytes", rom.prg_num_banks, rom.prg_size);
+    let rom = cartridge.rom_data();
+    println!(
+        "PRG ROM: {} x 16 KB = {} bytes",
+        rom.prg_num_banks, rom.prg_size
+    );
 
-    println!("CHR ROM: {} x 8 KB = {} bytes",  rom.chr_num_banks, rom.chr_size);
+    println!(
+        "CHR ROM: {} x 8 KB = {} bytes",
+        rom.chr_num_banks, rom.chr_size
+    );
 
     println!("{} bytes total rom data", rom.chr_size + rom.prg_size);
     println!();
-
 
     println!("***** Header Flags");
     println!("{:?}", rom.flags);
     println!();
 
     println!("***** Mapper Info");
-    println!("Mapper Type: {}", cart.name());
+    println!("Mapper Type: {}", cartridge.name());
 }
-
-
-
-// use crate::apu::Apu;
-// use crate::mapper::Mapper;
-// use crate::ppu::Ppu;
-//
-// const RAM_SIZE: usize = 0x800;
-//
-// pub struct Bus {
-//     ram: [u8; RAM_SIZE],
-//     ppu: Ppu,
-//     apu: Apu,
-//     mapper: Box<dyn Mapper>,
-//     dma_stall: u16,
-// }
-//
-// impl Bus {
-//     pub fn new(mapper: Box<dyn Mapper>) -> Self {
-//         Bus {
-//             ram: [0; RAM_SIZE],
-//             ppu: Ppu::new(),
-//             apu: Apu::new(),
-//             mapper,
-//             dma_stall: 0,
-//         }
-//     }
-//
-//     pub fn read(&mut self, addr: u16) -> u8 {
-//         match addr {
-//             0x0000..=0x1FFF => self.ram[addr as usize & (RAM_SIZE - 1)],
-//             0x2000..=0x3FFF => self.ppu.read_reg((addr & 7) as u8, &mut *self.mapper),
-//             0x4000..=0x401F => todo!(),   // APU status, controllers at $4016/$4017
-//             _ => self.mapper.cpu_read(addr),
-//         }
-//     }
-//
-//     pub fn write(&mut self, addr: u16, value: u8) {
-//         match addr {
-//             0x0000..=0x1FFF => self.ram[addr as usize & (RAM_SIZE - 1)] = value,
-//             0x2000..=0x3FFF => self.ppu.write_reg((addr & 7) as u8, value, &mut *self.mapper),
-//             0x4014 => todo!(),            // OAM DMA, sets self.dma_stall
-//             0x4000..=0x401F => todo!(),   // APU registers, controller strobe
-//             _ => self.mapper.cpu_write(addr, value),
-//         }
-//     }
-// }

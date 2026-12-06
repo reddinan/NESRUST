@@ -22,7 +22,9 @@ pub trait Cartridge: std::fmt::Debug {
     fn mirroring(&self) -> Mirroring;
     fn rom_data(&self) -> &RomData;
     fn name(&self) -> &'static str;
-    fn irq(&self) -> bool { false }
+    fn irq(&self) -> bool {
+        false
+    }
 }
 
 // Loads the rom file into a cartridge
@@ -35,7 +37,6 @@ pub fn load_ines(data: &[u8]) -> Result<Box<dyn Cartridge>, LoadError> {
         return Err(LoadError::BadMagic);
     }
 
-
     // The iNES header (16 bytes)
     //
     // iNES bytes 0–3	NES followed by 0x1A
@@ -46,7 +47,6 @@ pub fn load_ines(data: &[u8]) -> Result<Box<dyn Cartridge>, LoadError> {
     if &data[0..4] != b"NES\x1A" {
         return Err(LoadError::BadMagic);
     }
-
 
     // iNES byte 4	PRG ROM size in 16 KB units
     let prg_num_banks = data[4];
@@ -63,7 +63,6 @@ pub fn load_ines(data: &[u8]) -> Result<Box<dyn Cartridge>, LoadError> {
     // iNES byte 7	Bits 4–7 are the high nibble of the mapper number
     let header_flags = HeaderFlags::from_bits_truncate(data[6]);
 
-
     // Get the mapper that this cartridge uses
     let mapper_id = (data[7] & 0xF0) | (data[6] >> 4);
     let mirroring = if header_flags.contains(HeaderFlags::FOUR_SCREEN) {
@@ -74,10 +73,14 @@ pub fn load_ines(data: &[u8]) -> Result<Box<dyn Cartridge>, LoadError> {
         Mirroring::Horizontal
     };
 
-
     // If the rom contains a trainer then the trainer will be the 512 bytes following the header
     // and thus we need to skip it
-    let prg_start = 16 + if header_flags.contains(HeaderFlags::TRAINER) { 512 } else { 0 };
+    let prg_start = 16
+        + if header_flags.contains(HeaderFlags::TRAINER) {
+            512
+        } else {
+            0
+        };
     let chr_start = prg_start + prg_size;
     if data.len() < chr_start + chr_size {
         return Err(LoadError::TooShort);
@@ -87,7 +90,18 @@ pub fn load_ines(data: &[u8]) -> Result<Box<dyn Cartridge>, LoadError> {
     let chr = data[chr_start..chr_start + chr_size].to_vec();
 
     match mapper_id {
-        0 => Ok(Box::new(Nrom::new(RomData::new(prg, prg_num_banks, prg_size, prg_start, chr, chr_num_banks, chr_size, chr_start, header_flags, mirroring)))),
+        0 => Ok(Box::new(Nrom::new(RomData::new(
+            prg,
+            prg_num_banks,
+            prg_size,
+            prg_start,
+            chr,
+            chr_num_banks,
+            chr_size,
+            chr_start,
+            header_flags,
+            mirroring,
+        )))),
         id => Err(LoadError::UnsupportedMapper(id)),
     }
 }
