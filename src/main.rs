@@ -3,6 +3,7 @@ use crate::memorybus::{MemoryBus, NintendoBus};
 
 mod cartridge;
 mod memorybus;
+mod cpu;
 
 fn main() {
     // Loads a rom file that is passed in on the command line or if one is not present, uses the
@@ -11,8 +12,8 @@ fn main() {
     let path = std::env::args()
         .nth(1)
         .unwrap_or_else(|| "roms/mario.nes".to_string());
-    let bytes = std::fs::read(&path).expect("could not read {path}");
-    let cartridge = cartridge::load_ines(&bytes).expect("Could not load {path}");
+    let bytes = std::fs::read(&path).expect(&format!("could not read {}",path));
+    let cartridge = cartridge::load_ines(&bytes).expect(&format!("Could not load {}", path));
 
     // Print information about this rom to the console. Not necessary but I used this to learn
     // the difference between a Box and a dyn. If you use a box here the program won't

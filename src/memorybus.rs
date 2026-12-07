@@ -1,5 +1,8 @@
 use crate::cartridge::Cartridge;
 
+#[cfg(test)]
+pub mod fake_memory_bus;
+
 const RAM_SIZE: usize = 0x800;
 
 pub trait MemoryBus: std::fmt::Debug {
