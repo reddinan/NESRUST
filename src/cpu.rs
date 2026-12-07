@@ -26,7 +26,10 @@ bitflags! {
 // The code here could be reused to emulate any other 6502 based system
 // You can find a full instruction set refererence here
 // https://www.masswerk.at/6502/6502_instruction_set.html
-struct NesCPU {
+//
+// I Copied the information from the NES PDF directly into the code here so that I can look at
+// it without leaving the IDE
+pub struct NesCPU {
     // Keeps track of how many cycles we have ran on the cpu
     cycles: u64,
 
@@ -136,9 +139,16 @@ impl NesCPU {
         self.status.insert(StatusFlags::INTERRUPTS_DISABLED);
         (self.status).insert(StatusFlags::UNUSED);
 
-        //     Takes 7 cycles, which matters once you count cycles.
+        // The reset process takes seven cycles so we need to start the cycle count at 7. This
+        // doesn't really matter but if you dont do this then your cycle count will not
+        // line up 1:1 with the cycle count shown in the NES test roms that let us
+        // debug the emulator
         self.cycles = 7;
     }
+}
+
+impl CPU for NesCPU {
+    fn step(bus: &dyn MemoryBus) -> u8 { todo!() }
 }
 
 #[cfg(test)]

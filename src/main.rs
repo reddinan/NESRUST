@@ -1,5 +1,6 @@
 use crate::cartridge::Cartridge;
-use crate::memorybus::{MemoryBus, NintendoBus};
+use crate::cpu::NesCPU;
+use crate::memorybus::{NintendoBus};
 
 mod cartridge;
 mod memorybus;
@@ -21,10 +22,15 @@ fn main() {
     print_rom_information(&path, &*cartridge);
 
     // Instantiates an object that represents the memory bus that connects the CPU to
-    // the rest of the system. We have a MemoryBus insterface with defined
+    // the rest of the system hardware. We have a MemoryBus insterface with defined
     // read and write methods so that we can stub this in tests making
     // unit tests for the cpu easy to make
-    let bus = NintendoBus::new(cartridge);
+    let mut bus = NintendoBus::new(cartridge);
+
+    // Instantiates the CPU that we will run our games on then immediately resets it to
+    // initialize the internal registers using the reset vector from the game cartridge
+    let mut cpu = NesCPU::new();
+    cpu.reset(&mut bus);
 
 }
 
