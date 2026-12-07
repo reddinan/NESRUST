@@ -145,6 +145,16 @@ impl NesCPU {
         // debug the emulator
         self.cycles = 7;
     }
+
+    // Loads the value that the program counter is looking at. Once loaded the program counter
+    // register automatically moves to the next item so that we fetch something new in the
+    // next cycle
+    fn fetch_prog_counter_byte(&mut self, bus: &mut dyn MemoryBus) -> u8 {
+        let retval = bus.read(self.program_counter);
+        self.program_counter = self.program_counter.wrapping_add(1);
+
+        retval
+    }
 }
 
 impl CPU for NesCPU {
@@ -196,5 +206,36 @@ mod tests {
         assert_eq!(cpu.accumulator, 0x11);
         assert_eq!(cpu.index_x, 0x22);
         assert_eq!(cpu.index_y, 0x33);
+    }
+
+    #[test]
+    fn fetch_prog_counter_byte_reads_and_advances_pc() {
+        let mut bus = FakeMemoryBus::new();
+        bus.mem[0x8000] = 0xA9;
+        bus.mem[0x8001] = 0x42;
+        bus.mem[0x8002] = 0x69;
+        let mut cpu = NesCPU::new();
+        cpu.program_counter = 0x8000;
+
+        let first = cpu.fetch_prog_counter_byte(&mut bus);
+        let second = cpu.fetch_prog_counter_byte(&mut bus);
+
+        assert_eq!(first, 0xA9);
+        assert_eq!(second, 0x42);
+        assert_eq!(cpu.program_counter, 0x8002);
+        assert_eq!(bus.mem[cpu.program_counter as usize], 0x69);
+    }
+
+    #[test]
+    fn fetch_prog_counter_byte_wraps_pc_at_ffff() {
+        let mut bus = FakeMemoryBus::new();
+        bus.mem[0xFFFF] = 0x77;
+        let mut cpu = NesCPU::new();
+        cpu.program_counter = 0xFFFF;
+
+        let byte = cpu.fetch_prog_counter_byte(&mut bus);
+
+        assert_eq!(byte, 0x77);
+        assert_eq!(cpu.program_counter, 0x0000);
     }
 }
