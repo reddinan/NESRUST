@@ -1,5 +1,5 @@
 use crate::cartridge::Cartridge;
-use crate::cpu::NesCPU;
+use crate::cpu::{NesCPU, CPU};
 use crate::memorybus::{NintendoBus};
 
 mod cartridge;
@@ -32,6 +32,10 @@ fn main() {
     let mut cpu = NesCPU::new();
     cpu.reset(&mut bus);
 
+    while(true) {
+        cpu.step(&mut bus);
+        println!("{:?}", cpu);
+    }
 }
 
 fn print_rom_information(path: &str, cartridge: &dyn Cartridge) {

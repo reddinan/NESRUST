@@ -1,10 +1,16 @@
-use crate::memorybus::{MemoryBus, NintendoBus};
+mod opcodes;
+use opcodes::decode_instruction;
+use opcodes::AddrMode;
+
+mod nes_cpu_instructions;
+
+use crate::memorybus::{MemoryBus};
 use bitflags::{bitflags, Flags};
 
 pub trait CPU {
     // Run the cpu for one instruction. Returns the number of cycles that this took so that you
     // can run the ppu that many times and allow it to 'catch up'
-    fn step(bus: &dyn MemoryBus) -> u8;
+    fn step(&mut self, bus: &mut dyn MemoryBus) -> u8;
 }
 
 bitflags! {
@@ -29,6 +35,7 @@ bitflags! {
 //
 // I Copied the information from the NES PDF directly into the code here so that I can look at
 // it without leaving the IDE
+#[derive(Debug)]
 pub struct NesCPU {
     // Keeps track of how many cycles we have ran on the cpu
     cycles: u64,
@@ -152,13 +159,30 @@ impl NesCPU {
     fn fetch_prog_counter_byte(&mut self, bus: &mut dyn MemoryBus) -> u8 {
         let retval = bus.read(self.program_counter);
         self.program_counter = self.program_counter.wrapping_add(1);
-
         retval
+    }
+
+    fn calculate_memory_address(&mut self, bus: &mut dyn MemoryBus, mode: AddrMode) -> u16 {
+        match mode {
+            AddrMode::Implied => 0,
+            _ => 0
+        }
     }
 }
 
 impl CPU for NesCPU {
-    fn step(bus: &dyn MemoryBus) -> u8 { todo!() }
+    fn step(&mut self, bus: &mut dyn MemoryBus) -> u8 {
+        // Fetch the opcode of the instruction from the program counter
+        let opcode = self.fetch_prog_counter_byte(bus);
+        println!("got opcode: {opcode:02X}");
+        let instruction = decode_instruction(opcode);
+        println!("instruction: {:?}", instruction);
+        let address = self.calculate_memory_address(bus, instruction.mode);
+        (instruction.execute)(self, bus, address);
+        self.cycles = self.cycles + instruction.cycles as u64;
+
+        instruction.cycles
+    }
 }
 
 #[cfg(test)]

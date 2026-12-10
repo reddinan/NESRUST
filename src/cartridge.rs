@@ -1,5 +1,3 @@
-use bitflags::bitflags;
-
 mod nrom;
 use nrom::Nrom;
 

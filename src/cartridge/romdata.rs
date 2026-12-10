@@ -77,7 +77,7 @@ impl RomData {
     }
 
     pub fn chr_read(&self, offset_addr: usize) -> u8 {
-        self.chr[offset_addr % self.prg.len()]
+        self.chr[offset_addr % self.chr.len()]
     }
 
     pub fn chr_write(&mut self, offset_addr: usize, value: u8) {
