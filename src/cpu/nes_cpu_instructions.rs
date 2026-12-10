@@ -44,4 +44,41 @@ mod tests {
         let expected = before | StatusFlags::INTERRUPTS_DISABLED.bits();
         assert_eq!(cpu.status.bits(), expected);
     }
+
+    #[test]
+    fn cld_clears_the_decimal_flag() {
+        let mut cpu = NesCPU::new();
+        let mut bus = FakeMemoryBus::new();
+        // the flag starts cleared, so set it first to prove cld actually clears it
+        cpu.status.insert(StatusFlags::DECIMAL_ENABLED);
+        assert!(cpu.status.contains(StatusFlags::DECIMAL_ENABLED));
+
+        cld(&mut cpu, &mut bus, 0);
+
+        assert!(!cpu.status.contains(StatusFlags::DECIMAL_ENABLED));
+    }
+
+    #[test]
+    fn cld_leaves_the_other_flags_alone() {
+        let mut cpu = NesCPU::new();
+        let mut bus = FakeMemoryBus::new();
+        cpu.status.insert(StatusFlags::DECIMAL_ENABLED | StatusFlags::CARRY | StatusFlags::NEGATIVE);
+        let before = cpu.status.bits();
+
+        cld(&mut cpu, &mut bus, 0);
+
+        let expected = before & !StatusFlags::DECIMAL_ENABLED.bits();
+        assert_eq!(cpu.status.bits(), expected);
+    }
+
+    #[test]
+    fn cld_does_nothing_when_the_flag_is_already_clear() {
+        let mut cpu = NesCPU::new();
+        let mut bus = FakeMemoryBus::new();
+        let before = cpu.status.bits();
+
+        cld(&mut cpu, &mut bus, 0);
+
+        assert_eq!(cpu.status.bits(), before);
+    }
 }
