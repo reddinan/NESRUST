@@ -2,9 +2,9 @@
 
 A NES emulator written in Rust.
 
-This is **not a vibe-coded project**. I'm writing it by hand, for fun, to learn how to write Rust.
+A non a vibe-coded project, for fun, to learn how to write Rust.
 
-It is for **educational purposes only**.
+It is for educational purposes only.
 
 ## Running
 
@@ -16,4 +16,4 @@ No ROMs are included in this repository. To run it, either:
   cargo run -- path/to/game.nes
   ```
 
-- or put a ROM named `mario.nes` in the `roms` folder in the root of the project (`roms/mario.nes`) and run `cargo run`. That is the default when no path is given. The file is listed in `.gitignore`, so it won't be committed.
+- or put a ROM named `mario.nes` (aka the 1985 super mario bros) in the `roms` folder in the root of the project (`roms/mario.nes`) and run `cargo run`. That is the default when no path is given to make development easier. The file is listed in `.gitignore`, so it doesn't get committed to the repository so you will have to supply your own copy. 
