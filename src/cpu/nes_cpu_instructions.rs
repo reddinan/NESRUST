@@ -8,6 +8,10 @@ pub(super) fn sei(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) {
     cpu.status.insert(StatusFlags::INTERRUPTS_DISABLED);
 }
 
+pub(super) fn cld(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) {
+    cpu.status.remove(StatusFlags::DECIMAL_ENABLED);
+}
+
 pub(super) fn illegal(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) {
     println!("Illegal instruction called");
     exit(0);
