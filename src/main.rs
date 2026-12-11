@@ -5,6 +5,7 @@ use crate::memorybus::{NintendoBus};
 mod cartridge;
 mod memorybus;
 mod cpu;
+mod ppu;
 
 fn main() {
     // Loads a rom file that is passed in on the command line or if one is not present, uses the

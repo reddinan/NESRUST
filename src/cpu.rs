@@ -165,6 +165,14 @@ impl NesCPU {
     fn calculate_memory_address(&mut self, bus: &mut dyn MemoryBus, mode: AddrMode) -> u16 {
         match mode {
             AddrMode::Implied => 0,
+            AddrMode::Immediate => self.fetch_prog_counter_byte(bus) as u16,
+            AddrMode::Absolute => {
+                // 6502 is little endian so we swap the bytes
+                let lo = self.fetch_prog_counter_byte(bus) as u16;
+                let hi = self.fetch_prog_counter_byte(bus) as u16;
+
+                (hi << 8) | lo
+            }
             _ => 0
         }
     }
@@ -178,9 +186,11 @@ impl CPU for NesCPU {
         let instruction = decode_instruction(opcode);
         println!("instruction: {:?}", instruction);
         let address = self.calculate_memory_address(bus, instruction.mode);
+        println!("address: {address:02x}");
         (instruction.execute)(self, bus, address);
         self.cycles = self.cycles + instruction.cycles as u64;
-
+        println!();
+        
         instruction.cycles
     }
 }
