@@ -35,7 +35,6 @@ bitflags! {
 //
 // I Copied the information from the NES PDF directly into the code here so that I can look at
 // it without leaving the IDE
-#[derive(Debug)]
 pub struct NesCPU {
     // Keeps track of how many cycles we have ran on the cpu
     cycles: u64,
@@ -109,6 +108,19 @@ pub struct NesCPU {
     status: StatusFlags,
 }
 
+impl std::fmt::Debug for NesCPU {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.debug_struct("NesCPU")
+            .field("cycles", &self.cycles)
+            .field("program_counter", &format_args!("{:#06X}", self.program_counter))
+            .field("stack_ptr", &format_args!("{:#04X}", self.stack_ptr))
+            .field("accumulator", &format_args!("{:#04X}", self.accumulator))
+            .field("index_x", &format_args!("{:#04X}", self.index_x))
+            .field("index_y", &format_args!("{:#04X}", self.index_y))
+            .field("status", &self.status)
+            .finish()
+    }
+}
 
 
 impl NesCPU {
@@ -165,7 +177,11 @@ impl NesCPU {
     fn calculate_memory_address(&mut self, bus: &mut dyn MemoryBus, mode: AddrMode) -> u16 {
         match mode {
             AddrMode::Implied => 0,
-            AddrMode::Immediate => self.fetch_prog_counter_byte(bus) as u16,
+            AddrMode::Immediate => {
+                let addr = self.program_counter;
+                self.program_counter = self.program_counter.wrapping_add(1);
+                addr
+            }
             AddrMode::Absolute => {
                 // 6502 is little endian so we swap the bytes
                 let lo = self.fetch_prog_counter_byte(bus) as u16;
@@ -286,15 +302,16 @@ mod tests {
     }
 
     #[test]
-    fn immediate_mode_returns_the_operand_byte_and_advances_pc() {
+    fn immediate_mode_returns_the_operand_address_and_advances_pc() {
         let mut bus = FakeMemoryBus::new();
         bus.mem[0x8000] = 0x42;
         let mut cpu = NesCPU::new();
         cpu.program_counter = 0x8000;
 
-        let operand = cpu.calculate_memory_address(&mut bus, AddrMode::Immediate);
+        let address = cpu.calculate_memory_address(&mut bus, AddrMode::Immediate);
 
-        assert_eq!(operand, 0x42);
+        assert_eq!(address, 0x8000); // the address of the operand byte
+        assert_eq!(bus.mem[address as usize], 0x42);
         assert_eq!(cpu.program_counter, 0x8001);
     }
 

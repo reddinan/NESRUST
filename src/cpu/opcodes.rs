@@ -20,6 +20,9 @@ const fn build_opcode_table() -> [Opcode; 256] {
     let mut codes = [ILLEGAL_OPCODE; 256];
     codes[0x78] = Opcode { name: "SEI", mode: AddrMode::Implied, cycles: 2, execute: ins::sei };
     codes[0x8D] = Opcode { name: "STA", mode: AddrMode::Absolute, cycles: 4, execute: ins::sta };
+    codes[0x9A] = Opcode { name: "TXS", mode: AddrMode::Implied, cycles: 2, execute: ins::txs };
+    codes[0xA2] = Opcode { name: "LDX", mode: AddrMode::Immediate, cycles: 2, execute: ins::ldx };
+    codes[0xAD] = Opcode { name: "LDA", mode: AddrMode::Absolute, cycles: 4, execute: ins::lda };
     codes[0xA9] = Opcode { name: "LDA", mode: AddrMode::Immediate, cycles: 2, execute: ins::lda };
     codes[0xD8] = Opcode { name: "CLD", mode: AddrMode::Implied, cycles: 2, execute: ins::cld };
 

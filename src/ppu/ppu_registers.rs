@@ -38,6 +38,9 @@ impl PpuRegisters {
             scroll_fine_x: 0,
         }
     }
+    
+    pub(super) fn set_vblank(&mut self)   { self.ppu_status |= 0x80; }
+    pub(super) fn clear_vblank(&mut self) { self.ppu_status &= 0x7F; }
 
     pub fn read(&mut self, addr: u16, cart: &mut dyn Cartridge) -> u8 {
         // // io is mirrored every 8 bytes from 0x2000 to 0x3FFF

@@ -1,6 +1,6 @@
-use std::process::exit;
 use super::{NesCPU, StatusFlags};
 use crate::memorybus::MemoryBus;
+use std::process::exit;
 
 pub(super) type NesCpuInstruction = fn(&mut NesCPU, &mut dyn MemoryBus, args: u16);
 
@@ -16,9 +16,22 @@ pub(super) fn sta(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) {
     bus.write(arg, cpu.accumulator);
 }
 
+pub(super) fn txs(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) {
+    cpu.stack_ptr = cpu.index_x;
+}
+
 pub(super) fn lda(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) {
-    let val: u8 = (arg & 0xFF) as u8;
+    let val: u8 = bus.read(arg);
     cpu.accumulator = val;
+    // If the value is zero we set the zero flag
+    cpu.status.set(StatusFlags::ZERO, val == 0);
+    // If the top bit is high we set the negative flag
+    cpu.status.set(StatusFlags::NEGATIVE, val & 0x80 != 0);
+}
+
+pub(super) fn ldx(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) {
+    let val: u8 = bus.read(arg);
+    cpu.index_x = val;
     // If the value is zero we set the zero flag
     cpu.status.set(StatusFlags::ZERO, val == 0);
     // If the top bit is high we set the negative flag
@@ -75,7 +88,8 @@ mod tests {
     fn cld_leaves_the_other_flags_alone() {
         let mut cpu = NesCPU::new();
         let mut bus = FakeMemoryBus::new();
-        cpu.status.insert(StatusFlags::DECIMAL_ENABLED | StatusFlags::CARRY | StatusFlags::NEGATIVE);
+        cpu.status
+            .insert(StatusFlags::DECIMAL_ENABLED | StatusFlags::CARRY | StatusFlags::NEGATIVE);
         let before = cpu.status.bits();
 
         cld(&mut cpu, &mut bus, 0);
@@ -89,7 +103,9 @@ mod tests {
         let mut cpu = NesCPU::new();
         let mut bus = FakeMemoryBus::new();
 
-        lda(&mut cpu, &mut bus, 0x42);
+        bus.mem[0x0200] = 0x42;
+
+        lda(&mut cpu, &mut bus, 0x0200);
 
         assert_eq!(cpu.accumulator, 0x42);
     }
@@ -99,7 +115,9 @@ mod tests {
         let mut cpu = NesCPU::new();
         let mut bus = FakeMemoryBus::new();
 
-        lda(&mut cpu, &mut bus, 0x00);
+        bus.mem[0x0200] = 0x00;
+
+        lda(&mut cpu, &mut bus, 0x0200);
 
         assert!(cpu.status.contains(StatusFlags::ZERO));
         assert!(!cpu.status.contains(StatusFlags::NEGATIVE));
@@ -110,7 +128,9 @@ mod tests {
         let mut cpu = NesCPU::new();
         let mut bus = FakeMemoryBus::new();
 
-        lda(&mut cpu, &mut bus, 0x80);
+        bus.mem[0x0200] = 0x80;
+
+        lda(&mut cpu, &mut bus, 0x0200);
 
         assert!(cpu.status.contains(StatusFlags::NEGATIVE));
         assert!(!cpu.status.contains(StatusFlags::ZERO));
@@ -121,7 +141,9 @@ mod tests {
         let mut cpu = NesCPU::new();
         let mut bus = FakeMemoryBus::new();
 
-        lda(&mut cpu, &mut bus, 0x01);
+        bus.mem[0x0200] = 0x01;
+
+        lda(&mut cpu, &mut bus, 0x0200);
 
         assert!(!cpu.status.contains(StatusFlags::ZERO));
         assert!(!cpu.status.contains(StatusFlags::NEGATIVE));
@@ -133,7 +155,9 @@ mod tests {
         let mut bus = FakeMemoryBus::new();
         cpu.status.insert(StatusFlags::ZERO | StatusFlags::NEGATIVE);
 
-        lda(&mut cpu, &mut bus, 0x05);
+        bus.mem[0x0200] = 0x05;
+
+        lda(&mut cpu, &mut bus, 0x0200);
 
         assert!(!cpu.status.contains(StatusFlags::ZERO));
         assert!(!cpu.status.contains(StatusFlags::NEGATIVE));
@@ -143,9 +167,12 @@ mod tests {
     fn lda_leaves_the_other_flags_alone() {
         let mut cpu = NesCPU::new();
         let mut bus = FakeMemoryBus::new();
-        cpu.status.insert(StatusFlags::CARRY | StatusFlags::OVERFLOW | StatusFlags::INTERRUPTS_DISABLED);
+        cpu.status
+            .insert(StatusFlags::CARRY | StatusFlags::OVERFLOW | StatusFlags::INTERRUPTS_DISABLED);
 
-        lda(&mut cpu, &mut bus, 0x00);
+        bus.mem[0x0200] = 0x00;
+
+        lda(&mut cpu, &mut bus, 0x0200);
 
         assert!(cpu.status.contains(StatusFlags::CARRY));
         assert!(cpu.status.contains(StatusFlags::OVERFLOW));
@@ -248,5 +275,138 @@ mod tests {
         assert_eq!(bus.mem[0x0200], 0x42);
         assert_eq!(cpu.program_counter, 0x8007);
         assert_eq!(cpu.cycles, 2 + 2 + 2 + 4);
+    }
+
+    #[test]
+    fn txs_copies_x_into_the_stack_pointer() {
+        let mut cpu = NesCPU::new();
+        let mut bus = FakeMemoryBus::new();
+        cpu.index_x = 0xFF;
+
+        txs(&mut cpu, &mut bus, 0);
+
+        assert_eq!(cpu.stack_ptr, 0xFF);
+        assert_eq!(cpu.index_x, 0xFF); // x is not changed
+    }
+
+    #[test]
+    fn txs_does_not_touch_the_flags() {
+        let mut cpu = NesCPU::new();
+        let mut bus = FakeMemoryBus::new();
+        // a zero and a negative value would both change the flags if txs affected them
+        for x in [0x00, 0x80] {
+            cpu.index_x = x;
+            let before = cpu.status.bits();
+
+            txs(&mut cpu, &mut bus, 0);
+
+            assert_eq!(cpu.status.bits(), before);
+        }
+    }
+
+    #[test]
+    fn ldx_loads_the_value_into_x() {
+        let mut cpu = NesCPU::new();
+        let mut bus = FakeMemoryBus::new();
+
+        bus.mem[0x0200] = 0x42;
+
+        ldx(&mut cpu, &mut bus, 0x0200);
+
+        assert_eq!(cpu.index_x, 0x42);
+        assert_eq!(cpu.accumulator, 0x00); // only x changes
+    }
+
+    #[test]
+    fn ldx_sets_zero_and_clears_negative_for_zero() {
+        let mut cpu = NesCPU::new();
+        let mut bus = FakeMemoryBus::new();
+
+        bus.mem[0x0200] = 0x00;
+
+        ldx(&mut cpu, &mut bus, 0x0200);
+
+        assert!(cpu.status.contains(StatusFlags::ZERO));
+        assert!(!cpu.status.contains(StatusFlags::NEGATIVE));
+    }
+
+    #[test]
+    fn ldx_sets_negative_and_clears_zero_when_bit_7_is_set() {
+        let mut cpu = NesCPU::new();
+        let mut bus = FakeMemoryBus::new();
+
+        bus.mem[0x0200] = 0x80;
+
+        ldx(&mut cpu, &mut bus, 0x0200);
+
+        assert!(cpu.status.contains(StatusFlags::NEGATIVE));
+        assert!(!cpu.status.contains(StatusFlags::ZERO));
+    }
+
+    #[test]
+    fn ldx_clears_flags_left_over_from_an_earlier_instruction() {
+        let mut cpu = NesCPU::new();
+        let mut bus = FakeMemoryBus::new();
+        cpu.status.insert(StatusFlags::ZERO | StatusFlags::NEGATIVE);
+
+        bus.mem[0x0200] = 0x05;
+
+        ldx(&mut cpu, &mut bus, 0x0200);
+
+        assert!(!cpu.status.contains(StatusFlags::ZERO));
+        assert!(!cpu.status.contains(StatusFlags::NEGATIVE));
+    }
+
+    #[test]
+    fn ldx_leaves_the_other_flags_alone() {
+        let mut cpu = NesCPU::new();
+        let mut bus = FakeMemoryBus::new();
+        cpu.status
+            .insert(StatusFlags::CARRY | StatusFlags::OVERFLOW | StatusFlags::INTERRUPTS_DISABLED);
+
+        bus.mem[0x0200] = 0x00;
+
+        ldx(&mut cpu, &mut bus, 0x0200);
+
+        assert!(cpu.status.contains(StatusFlags::CARRY));
+        assert!(cpu.status.contains(StatusFlags::OVERFLOW));
+        assert!(cpu.status.contains(StatusFlags::INTERRUPTS_DISABLED));
+    }
+
+    #[test]
+    fn ldx_immediate_runs_through_step() {
+        use crate::cpu::CPU;
+
+        let mut cpu = NesCPU::new();
+        let mut bus = FakeMemoryBus::new();
+        // A2 10 = LDX #$10
+        bus.mem[0x8000] = 0xA2;
+        bus.mem[0x8001] = 0x10;
+        cpu.program_counter = 0x8000;
+
+        let cycles = cpu.step(&mut bus);
+
+        assert_eq!(cpu.index_x, 0x10);
+        assert_eq!(cpu.program_counter, 0x8002);
+        assert_eq!(cycles, 2);
+    }
+
+    #[test]
+    fn ldx_then_txs_sets_up_the_stack_like_a_game_does() {
+        use crate::cpu::CPU;
+
+        let mut cpu = NesCPU::new();
+        let mut bus = FakeMemoryBus::new();
+        // LDX #$FF, TXS
+        let program = [0xA2, 0xFF, 0x9A];
+        bus.mem[0x8000..0x8000 + program.len()].copy_from_slice(&program);
+        cpu.program_counter = 0x8000;
+
+        cpu.step(&mut bus);
+        cpu.step(&mut bus);
+
+        assert_eq!(cpu.stack_ptr, 0xFF);
+        assert_eq!(cpu.program_counter, 0x8003);
+        assert_eq!(cpu.cycles, 2 + 2);
     }
 }
