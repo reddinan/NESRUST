@@ -142,3 +142,187 @@ impl PpuRegisters {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cartridge::load_ines;
+
+    // a minimal NROM cartridge: one 16 KB PRG bank and no CHR ROM
+    fn test_cartridge() -> Box<dyn Cartridge> {
+        let mut rom = vec![0u8; 16 + 16 * 1024];
+        rom[0..4].copy_from_slice(b"NES\x1A");
+        rom[4] = 1;
+        load_ines(&rom).unwrap()
+    }
+
+    #[test]
+    fn registers_are_mirrored_every_8_bytes() {
+        let mut regs = PpuRegisters::new();
+
+        regs.write(0x2008, 0x80); // a mirror of $2000
+
+        assert_eq!(regs.ppu_control_1, 0x80);
+    }
+
+    #[test]
+    fn the_last_mirror_reaches_2006() {
+        let mut regs = PpuRegisters::new();
+
+        regs.write(0x3FFE, 0x21); // a mirror of $2006
+        regs.write(0x3FFE, 0x08);
+
+        assert_eq!(regs.vram_addr_or_scroll, 0x2108);
+    }
+
+    #[test]
+    fn reading_2002_returns_the_status_then_clears_vblank() {
+        let mut regs = PpuRegisters::new();
+        let mut cart = test_cartridge();
+        regs.ppu_status = 0xE0;
+
+        let first = regs.read(0x2002, &mut *cart);
+        let second = regs.read(0x2002, &mut *cart);
+
+        assert_eq!(first, 0xE0);
+        assert_eq!(second, 0x60); // bit 7 cleared, the others kept
+    }
+
+    #[test]
+    fn reading_2002_resets_the_write_toggle() {
+        let mut regs = PpuRegisters::new();
+        let mut cart = test_cartridge();
+        regs.write(0x2006, 0x21); // the toggle now expects the low byte
+
+        regs.read(0x2002, &mut *cart);
+
+        // after the reset these two writes are a fresh high byte then low byte
+        regs.write(0x2006, 0x3F);
+        regs.write(0x2006, 0x00);
+        assert_eq!(regs.vram_addr_or_scroll, 0x3F00);
+    }
+
+    #[test]
+    fn writing_2002_does_not_change_the_status() {
+        let mut regs = PpuRegisters::new();
+        regs.ppu_status = 0x80;
+
+        regs.write(0x2002, 0x00);
+
+        assert_eq!(regs.ppu_status, 0x80);
+    }
+
+    #[test]
+    fn writing_2000_stores_the_whole_byte() {
+        let mut regs = PpuRegisters::new();
+
+        regs.write(0x2000, 0b1001_0110);
+
+        assert_eq!(regs.ppu_control_1, 0b1001_0110);
+    }
+
+    #[test]
+    fn writing_2000_puts_the_nametable_bits_in_bits_10_and_11() {
+        let mut regs = PpuRegisters::new();
+
+        regs.write(0x2000, 0x03);
+
+        assert_eq!(regs.vram_addr_or_scroll, 0x0C00);
+    }
+
+    #[test]
+    fn writing_2000_replaces_old_nametable_bits_and_keeps_the_rest() {
+        let mut regs = PpuRegisters::new();
+        regs.vram_addr_or_scroll = 0x0FFF;
+
+        regs.write(0x2000, 0x01); // nametable 1: bit 10 set, bit 11 clear
+
+        assert_eq!(regs.vram_addr_or_scroll, 0x07FF);
+    }
+
+    #[test]
+    fn two_writes_to_2006_build_the_address() {
+        let mut regs = PpuRegisters::new();
+
+        regs.write(0x2006, 0x12);
+        regs.write(0x2006, 0x34);
+
+        assert_eq!(regs.vram_addr_or_scroll, 0x1234);
+    }
+
+    #[test]
+    fn the_first_2006_write_ignores_the_top_two_bits() {
+        let mut regs = PpuRegisters::new();
+
+        regs.write(0x2006, 0xFF);
+        regs.write(0x2006, 0x00);
+
+        assert_eq!(regs.vram_addr_or_scroll, 0x3F00);
+    }
+
+    #[test]
+    fn the_first_2005_write_sets_coarse_x_and_fine_x() {
+        let mut regs = PpuRegisters::new();
+
+        regs.write(0x2005, 83); // 83 = 10 tiles + 3 pixels
+
+        assert_eq!(regs.vram_addr_or_scroll, 10);
+        assert_eq!(regs.scroll_fine_x, 3);
+    }
+
+    #[test]
+    fn the_second_2005_write_sets_coarse_y_and_fine_y() {
+        let mut regs = PpuRegisters::new();
+
+        regs.write(0x2005, 83);
+        regs.write(0x2005, 20); // 20 = 2 tiles + 4 pixels
+
+        // coarse X 10 in bits 0-4, coarse Y 2 in bits 5-9, fine Y 4 in bits 12-14
+        assert_eq!(regs.vram_addr_or_scroll, 10 | (2 << 5) | (4 << 12));
+        assert_eq!(regs.scroll_fine_x, 3); // the Y write leaves fine X alone
+    }
+
+    #[test]
+    fn writes_to_2005_and_2006_share_the_toggle() {
+        let mut regs = PpuRegisters::new();
+
+        regs.write(0x2005, 0x00); // first write
+        regs.write(0x2006, 0x34); // so this is the second: the low byte
+
+        assert_eq!(regs.vram_addr_or_scroll, 0x0034);
+    }
+
+    #[test]
+    fn writing_2007_increments_the_address_by_1() {
+        let mut regs = PpuRegisters::new();
+        regs.write(0x2006, 0x20);
+        regs.write(0x2006, 0x00);
+
+        regs.write(0x2007, 0xAA);
+
+        assert_eq!(regs.vram_addr_or_scroll, 0x2001);
+    }
+
+    #[test]
+    fn writing_2007_increments_the_address_by_32_when_2000_bit_2_is_set() {
+        let mut regs = PpuRegisters::new();
+        regs.write(0x2000, 0x04);
+        regs.write(0x2006, 0x20);
+        regs.write(0x2006, 0x00);
+
+        regs.write(0x2007, 0xAA);
+
+        assert_eq!(regs.vram_addr_or_scroll, 0x2020);
+    }
+
+    #[test]
+    fn the_address_wraps_after_3fff() {
+        let mut regs = PpuRegisters::new();
+        regs.write(0x2006, 0x3F);
+        regs.write(0x2006, 0xFF);
+
+        regs.write(0x2007, 0xAA);
+
+        assert_eq!(regs.vram_addr_or_scroll, 0x0000);
+    }
+}

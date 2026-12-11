@@ -272,4 +272,43 @@ mod tests {
         assert_eq!(byte, 0x77);
         assert_eq!(cpu.program_counter, 0x0000);
     }
+
+    #[test]
+    fn implied_mode_does_not_read_or_move_pc() {
+        let mut bus = FakeMemoryBus::new();
+        let mut cpu = NesCPU::new();
+        cpu.program_counter = 0x8000;
+
+        let address = cpu.calculate_memory_address(&mut bus, AddrMode::Implied);
+
+        assert_eq!(address, 0);
+        assert_eq!(cpu.program_counter, 0x8000);
+    }
+
+    #[test]
+    fn immediate_mode_returns_the_operand_byte_and_advances_pc() {
+        let mut bus = FakeMemoryBus::new();
+        bus.mem[0x8000] = 0x42;
+        let mut cpu = NesCPU::new();
+        cpu.program_counter = 0x8000;
+
+        let operand = cpu.calculate_memory_address(&mut bus, AddrMode::Immediate);
+
+        assert_eq!(operand, 0x42);
+        assert_eq!(cpu.program_counter, 0x8001);
+    }
+
+    #[test]
+    fn absolute_mode_reads_a_little_endian_address() {
+        let mut bus = FakeMemoryBus::new();
+        bus.mem[0x8000] = 0x34; // low byte first
+        bus.mem[0x8001] = 0x12;
+        let mut cpu = NesCPU::new();
+        cpu.program_counter = 0x8000;
+
+        let address = cpu.calculate_memory_address(&mut bus, AddrMode::Absolute);
+
+        assert_eq!(address, 0x1234);
+        assert_eq!(cpu.program_counter, 0x8002);
+    }
 }

@@ -181,4 +181,72 @@ mod tests {
 
         assert_eq!(cpu.status.bits(), before);
     }
+
+    #[test]
+    fn sta_stores_the_accumulator_at_the_address() {
+        let mut cpu = NesCPU::new();
+        let mut bus = FakeMemoryBus::new();
+        cpu.accumulator = 0x42;
+
+        sta(&mut cpu, &mut bus, 0x0200);
+
+        assert_eq!(bus.mem[0x0200], 0x42);
+    }
+
+    #[test]
+    fn sta_leaves_the_flags_alone() {
+        let mut cpu = NesCPU::new();
+        let mut bus = FakeMemoryBus::new();
+        cpu.accumulator = 0x00; // a load of this would set the zero flag
+        let before = cpu.status.bits();
+
+        sta(&mut cpu, &mut bus, 0x0200);
+
+        assert_eq!(cpu.status.bits(), before);
+    }
+
+    #[test]
+    fn sta_absolute_runs_through_step() {
+        use crate::cpu::CPU;
+
+        let mut cpu = NesCPU::new();
+        let mut bus = FakeMemoryBus::new();
+        // 8D 00 02 = STA $0200
+        bus.mem[0x8000] = 0x8D;
+        bus.mem[0x8001] = 0x00;
+        bus.mem[0x8002] = 0x02;
+        cpu.accumulator = 0x5A;
+        cpu.program_counter = 0x8000;
+
+        let cycles = cpu.step(&mut bus);
+
+        assert_eq!(bus.mem[0x0200], 0x5A);
+        assert_eq!(cpu.program_counter, 0x8003); // opcode + two operand bytes
+        assert_eq!(cycles, 4);
+        assert_eq!(cpu.cycles, 4);
+    }
+
+    #[test]
+    fn a_small_program_runs_from_start_to_finish() {
+        use crate::cpu::CPU;
+
+        let mut cpu = NesCPU::new();
+        let mut bus = FakeMemoryBus::new();
+        // SEI, CLD, LDA #$42, STA $0200
+        let program = [0x78, 0xD8, 0xA9, 0x42, 0x8D, 0x00, 0x02];
+        bus.mem[0x8000..0x8000 + program.len()].copy_from_slice(&program);
+        cpu.program_counter = 0x8000;
+        cpu.status.insert(StatusFlags::DECIMAL_ENABLED); // so CLD has something to clear
+
+        for _ in 0..4 {
+            cpu.step(&mut bus);
+        }
+
+        assert!(cpu.status.contains(StatusFlags::INTERRUPTS_DISABLED));
+        assert!(!cpu.status.contains(StatusFlags::DECIMAL_ENABLED));
+        assert_eq!(cpu.accumulator, 0x42);
+        assert_eq!(bus.mem[0x0200], 0x42);
+        assert_eq!(cpu.program_counter, 0x8007);
+        assert_eq!(cpu.cycles, 2 + 2 + 2 + 4);
+    }
 }
