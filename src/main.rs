@@ -33,9 +33,11 @@ fn main() {
     let mut cpu = NesCPU::new();
     cpu.reset(&mut bus);
 
-    while(true) {
+    let mut i = 0;
+    while(i < 20) {
         cpu.step(&mut bus);
         println!("{:?}", cpu);
+        i = i+1;
     }
 }
 

@@ -18,6 +18,7 @@ const fn build_opcode_table() -> [Opcode; 256] {
     // initially fill the table with all illegal opcodes so that we can instantiate the array
     // then we fill the table in one by one with the opcodes
     let mut codes = [ILLEGAL_OPCODE; 256];
+    codes[0x10] = Opcode { name: "BPL", mode: AddrMode::Relative, cycles: 2, execute: ins::bpl };
     codes[0x78] = Opcode { name: "SEI", mode: AddrMode::Implied, cycles: 2, execute: ins::sei };
     codes[0x8D] = Opcode { name: "STA", mode: AddrMode::Absolute, cycles: 4, execute: ins::sta };
     codes[0x9A] = Opcode { name: "TXS", mode: AddrMode::Implied, cycles: 2, execute: ins::txs };

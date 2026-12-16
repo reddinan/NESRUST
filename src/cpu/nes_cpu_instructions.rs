@@ -2,43 +2,64 @@ use super::{NesCPU, StatusFlags};
 use crate::memorybus::MemoryBus;
 use std::process::exit;
 
-pub(super) type NesCpuInstruction = fn(&mut NesCPU, &mut dyn MemoryBus, args: u16);
+// Represents a cpu instruction in the NES. Returns a u8 value indicating extra cpu cycles
+// that were required due to page changes or branching
+pub(super) type NesCpuInstruction = fn(&mut NesCPU, &mut dyn MemoryBus, args: u16)->u8;
 
-pub(super) fn sei(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) {
+pub(super) fn sei(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16)->u8 {
     cpu.status.insert(StatusFlags::INTERRUPTS_DISABLED);
+    0
 }
 
-pub(super) fn cld(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) {
+pub(super) fn cld(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16)->u8 {
     cpu.status.remove(StatusFlags::DECIMAL_ENABLED);
+    0
 }
 
-pub(super) fn sta(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) {
+pub(super) fn sta(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16)->u8 {
     bus.write(arg, cpu.accumulator);
+    0
 }
 
-pub(super) fn txs(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) {
+pub(super) fn txs(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16)->u8 {
     cpu.stack_ptr = cpu.index_x;
+    0
 }
 
-pub(super) fn lda(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) {
+pub(super) fn lda(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16)->u8 {
     let val: u8 = bus.read(arg);
     cpu.accumulator = val;
     // If the value is zero we set the zero flag
     cpu.status.set(StatusFlags::ZERO, val == 0);
     // If the top bit is high we set the negative flag
     cpu.status.set(StatusFlags::NEGATIVE, val & 0x80 != 0);
+    0
 }
 
-pub(super) fn ldx(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) {
+pub(super) fn ldx(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16)->u8 {
     let val: u8 = bus.read(arg);
     cpu.index_x = val;
     // If the value is zero we set the zero flag
     cpu.status.set(StatusFlags::ZERO, val == 0);
     // If the top bit is high we set the negative flag
     cpu.status.set(StatusFlags::NEGATIVE, val & 0x80 != 0);
+    0
 }
 
-pub(super) fn illegal(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) {
+pub(super) fn bpl(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16)->u8 {
+    let signedRelative = arg as u8 as i8;
+    let mut extra_cycles = 0;
+    if(!cpu.status.contains(StatusFlags::NEGATIVE)) {
+        cpu.program_counter = cpu.program_counter.wrapping_add_signed(signedRelative as i16);
+        extra_cycles = 1;
+        println!("Branching to {:02x}", cpu.program_counter);
+    }
+    else { println!("No branch"); }
+
+    extra_cycles + cpu.calculate_page_break()
+}
+
+pub(super) fn illegal(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16)->u8 {
     println!("Illegal instruction called");
     exit(0);
 }

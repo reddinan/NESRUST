@@ -6,6 +6,7 @@ mod nes_cpu_instructions;
 
 use crate::memorybus::{MemoryBus};
 use bitflags::{bitflags, Flags};
+use crate::cpu::opcodes::Opcode;
 
 pub trait CPU {
     // Run the cpu for one instruction. Returns the number of cycles that this took so that you
@@ -44,6 +45,10 @@ pub struct NesCPU {
     // moving on to the next instruction in the sequence. The value can be affected by branch and
     // jump instructions, procedure calls and interrupts.
     program_counter: u16,
+
+    // The previous value that the program counter had. We use this to calculate if we cross a
+    // page boundary which would take extra cpu cycles
+    old_pc: u16,
 
     // The stack is located at memory locations $0100-$01FF. The stack pointer is an 8-bit register
     // which serves as an offset from $0100. The stack works top-down, so when a byte is pushed
@@ -129,6 +134,7 @@ impl NesCPU {
         NesCPU {
             cycles: 0,
             program_counter: 0,
+            old_pc: 0,
             stack_ptr: 0,
             accumulator: 0,
             index_x: 0,
@@ -189,25 +195,48 @@ impl NesCPU {
 
                 (hi << 8) | lo
             }
+            AddrMode::Relative => {
+                self.fetch_prog_counter_byte(bus) as u16
+            }
             _ => 0
         }
+    }
+
+    // Checks if the current action crossed over to a new page.
+    // Returns the number of cycles that this action took
+    fn calculate_page_break(&self)->u8 {
+        if(self.old_pc & 0xFF00 != self.program_counter & 0xFF00) {
+            return 2;
+        }
+        0
     }
 }
 
 impl CPU for NesCPU {
     fn step(&mut self, bus: &mut dyn MemoryBus) -> u8 {
+        // update the current program counter in case we have a page cross
+        self.old_pc = self.program_counter;
+
         // Fetch the opcode of the instruction from the program counter
         let opcode = self.fetch_prog_counter_byte(bus);
         println!("got opcode: {opcode:02X}");
+
+        // Decode the opcode into a cpu instruction that we can execute
         let instruction = decode_instruction(opcode);
         println!("instruction: {:?}", instruction);
+
+        // Calculate the memory address based on the addressing mode of the cpu instruction
         let address = self.calculate_memory_address(bus, instruction.mode);
         println!("address: {address:02x}");
-        (instruction.execute)(self, bus, address);
-        self.cycles = self.cycles + instruction.cycles as u64;
+        let extra_cycles = (instruction.execute)(self, bus, address);
+
+        // Calculate how many cpu cycles that this action took
+        let cycles = instruction.cycles + extra_cycles;
+        self.cycles = self.cycles + cycles as u64;
+        println!("Took {cycles} cycles");
         println!();
-        
-        instruction.cycles
+
+        cycles
     }
 }
 
