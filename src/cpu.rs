@@ -14,6 +14,9 @@ pub trait CPU {
     fn step(&mut self, bus: &mut dyn MemoryBus) -> u8;
 }
 
+// The starting address of the stack
+const STACK_START:u16 = 0x100;
+
 bitflags! {
     #[derive(Debug, Clone, Copy)]
     pub struct StatusFlags: u8 {
@@ -210,28 +213,84 @@ impl NesCPU {
         }
         0
     }
+
+    // Checks to see if an interrupt is pending that the cpu must handle.
+    fn check_for_interrupts(&mut self, bus: &mut dyn MemoryBus)->bool {
+        if(bus.poll_nmi()) {
+            println!("NMI VBLANK FIRED");
+            self.start_interrupt(bus, 0xFFFA);
+            return true;
+        }
+        else if(bus.poll_irq() && (!self.status.contains(StatusFlags::INTERRUPTS_DISABLED))) {
+            println!("IRQ FIRED");
+            self.start_interrupt(bus, 0xFFFE);
+            return true;
+        }
+
+        false
+    }
+
+    fn start_interrupt(&mut self, bus: &mut dyn MemoryBus, address:u16) {
+        // push the program counter on to the stack high then low byte
+        self.stack_push(bus, (self.program_counter >> 8) as u8);
+        self.stack_push(bus, (self.program_counter & 0x00FF) as u8);
+
+        // push the cpu status flags on to the stack
+        let mut pushed = self.status;
+        pushed.remove(StatusFlags::BREAK);
+        pushed.insert(StatusFlags::UNUSED);
+        self.stack_push(bus, pushed.bits());
+
+        // set program counter to the address provided
+        self.program_counter = (bus.read(address) as u16) | (bus.read(address+1) as u16) << 8;
+
+        // disable interrupts while the interrupt is happening
+        self.status.insert(StatusFlags::INTERRUPTS_DISABLED);
+    }
+
+    // push a value on to the stack
+    fn stack_push(&mut self, bus: &mut dyn MemoryBus, value:u8) {
+        bus.write(STACK_START + self.stack_ptr as u16, value);
+        self.stack_ptr = self.stack_ptr.wrapping_sub(1);
+    }
+
+    // pop a value off of the stack
+    fn stack_pull(&mut self, bus: &mut dyn MemoryBus, value:u8)->u8 {
+        self.stack_ptr = self.stack_ptr.wrapping_add(1);
+        bus.read(STACK_START + self.stack_ptr as u16)
+    }
 }
 
 impl CPU for NesCPU {
     fn step(&mut self, bus: &mut dyn MemoryBus) -> u8 {
-        // update the current program counter in case we have a page cross
-        self.old_pc = self.program_counter;
+        let mut cycles:u8 = 0;
 
-        // Fetch the opcode of the instruction from the program counter
-        let opcode = self.fetch_prog_counter_byte(bus);
-        println!("got opcode: {opcode:02X}");
+        if(self.check_for_interrupts(bus)) {
+            cycles = 7;
+        }
+        else {
+            // update the current program counter in case we have a page cross
+            self.old_pc = self.program_counter;
 
-        // Decode the opcode into a cpu instruction that we can execute
-        let instruction = decode_instruction(opcode);
-        println!("instruction: {:?}", instruction);
+            // Fetch the opcode of the instruction from the program counter
+            let opcode = self.fetch_prog_counter_byte(bus);
+            println!("got opcode: {opcode:02X}");
 
-        // Calculate the memory address based on the addressing mode of the cpu instruction
-        let address = self.calculate_memory_address(bus, instruction.mode);
-        println!("address: {address:02x}");
-        let extra_cycles = (instruction.execute)(self, bus, address);
+            // Decode the opcode into a cpu instruction that we can execute
+            let instruction = decode_instruction(opcode);
+            println!("instruction: {:?}", instruction);
 
-        // Calculate how many cpu cycles that this action took
-        let cycles = instruction.cycles + extra_cycles;
+            // Calculate the memory address based on the addressing mode of the cpu instruction
+            let address = self.calculate_memory_address(bus, instruction.mode);
+            println!("address: {address:02x}");
+            let extra_cycles = (instruction.execute)(self, bus, address);
+
+            // Calculate how many cpu cycles that this action took
+            let cycles = instruction.cycles + extra_cycles;
+        }
+
+        // calculate how many cycles it took and return that value so that we can run the ppu
+        // and apu for the same amount
         self.cycles = self.cycles + cycles as u64;
         println!("Took {cycles} cycles");
         println!();

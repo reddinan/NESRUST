@@ -1,6 +1,6 @@
 use crate::cartridge::Cartridge;
 use crate::cpu::{NesCPU, CPU};
-use crate::memorybus::{NintendoBus};
+use crate::memorybus::{MemoryBus, NintendoBus};
 
 mod cartridge;
 mod memorybus;
@@ -35,6 +35,12 @@ fn main() {
 
     let mut i = 0;
     while(i < 20) {
+        cpu.step(&mut bus);
+        println!("{:?}", cpu);
+        i = i+1;
+    }
+    bus.request_nmi();
+    while(i < 40) {
         cpu.step(&mut bus);
         println!("{:?}", cpu);
         i = i+1;

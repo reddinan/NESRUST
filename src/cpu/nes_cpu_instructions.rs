@@ -59,6 +59,18 @@ pub(super) fn bpl(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16)->u8 {
     extra_cycles + cpu.calculate_page_break()
 }
 
+pub(super) fn and(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16)->u8 {
+    let val = bus.read(arg);
+    println!("Val is {val:02x}");
+    cpu.accumulator &= val;
+    // If the value is zero we set the zero flag
+    cpu.status.set(StatusFlags::ZERO, cpu.accumulator == 0);
+    // If the top bit is high we set the negative flag
+    cpu.status.set(StatusFlags::NEGATIVE, cpu.accumulator & 0x80 != 0);
+
+    0
+}
+
 pub(super) fn illegal(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16)->u8 {
     println!("Illegal instruction called");
     exit(0);
