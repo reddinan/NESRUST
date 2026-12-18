@@ -45,12 +45,15 @@ impl NintendoBus {
 
 impl MemoryBus for NintendoBus {
     fn read(&mut self, addr: u16) -> u8 {
-        match addr {
+        let retval = match addr {
             0x0000..=0x1FFF => self.ram[addr as usize & (RAM_SIZE - 1)],
             0x2000..=0x3FFF => self.ppu.read(addr, &mut *self.cartridge),
             0x4000..=0x401F => todo!(), // APU status, controllers at $4016/$4017
             _ => self.cartridge.cpu_read(addr),
-        }
+        };
+
+        println!("READ: ${:04x} = ${:02x}", addr, retval);
+        retval
     }
 
     fn write(&mut self, addr: u16, value: u8) {

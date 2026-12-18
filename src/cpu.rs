@@ -205,14 +205,7 @@ impl NesCPU {
         }
     }
 
-    // Checks if the current action crossed over to a new page.
-    // Returns the number of cycles that this action took
-    fn calculate_page_break(&self)->u8 {
-        if(self.old_pc & 0xFF00 != self.program_counter & 0xFF00) {
-            return 2;
-        }
-        0
-    }
+
 
     // Checks to see if an interrupt is pending that the cpu must handle.
     fn check_for_interrupts(&mut self, bus: &mut dyn MemoryBus)->bool {
@@ -255,7 +248,7 @@ impl NesCPU {
     }
 
     // pop a value off of the stack
-    fn stack_pull(&mut self, bus: &mut dyn MemoryBus, value:u8)->u8 {
+    fn stack_pull(&mut self, bus: &mut dyn MemoryBus)->u8 {
         self.stack_ptr = self.stack_ptr.wrapping_add(1);
         bus.read(STACK_START + self.stack_ptr as u16)
     }
@@ -286,7 +279,7 @@ impl CPU for NesCPU {
             let extra_cycles = (instruction.execute)(self, bus, address);
 
             // Calculate how many cpu cycles that this action took
-            let cycles = instruction.cycles + extra_cycles;
+            cycles = instruction.cycles + extra_cycles;
         }
 
         // calculate how many cycles it took and return that value so that we can run the ppu

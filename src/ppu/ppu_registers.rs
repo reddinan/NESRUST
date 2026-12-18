@@ -70,19 +70,43 @@ impl PpuRegisters {
         // // io is mirrored every 8 bytes from 0x2000 to 0x3FFF
         let offset = addr % 8;
 
-        println!("Writing to ppu register {} => {}", offset, value);
-
         match offset {
             0 => {
                 // the first two bits go into the scroll register bits 10 and 11
                 self.ppu_control_1 = value;
                 self.vram_addr_or_scroll &= !0x0C00;
                 self.vram_addr_or_scroll |= ((value & 3) as u16) << 10;
+
+                println!("[PPU WRITE $2000 PPUCTRL] value=${:02X} nmi={} sprite_size={} bg_pattern=${:04X} sprite_pattern=${:04X} vram_inc={} nametable={}",
+                         value,
+                         value & 0x80 != 0,
+                         if value & 0x20 != 0 { "8x16" } else { "8x8" },
+                         if value & 0x10 != 0 { 0x1000 } else { 0x0000 },
+                         if value & 0x08 != 0 { 0x1000 } else { 0x0000 },
+                         if value & 0x04 != 0 { 32 } else { 1 },
+                         value & 3);
             },
-            1 => self.ppu_control_2 = value,
+            1 => {
+                self.ppu_control_2 = value;
+
+                println!("[PPU WRITE $2001 PPUMASK] value=${:02X} show_bg={} show_sprites={} left8_bg={} left8_sprites={} greyscale={}",
+                         value,
+                         value & 0x08 != 0,
+                         value & 0x10 != 0,
+                         value & 0x02 != 0,
+                         value & 0x04 != 0,
+                         value & 0x01 != 0);
+            },
             2 => println!("Warning Attempting to write read only ppu status register: {offset}"),
-            3 => self.spr_ram_addr = value,
-            4 => self.spr_ram_io = value,
+            3 => {
+                self.spr_ram_addr = value;
+                println!("[PPU WRITE $2003 OAMADDR] sprite {} byte {}", value >> 2, value & 3);
+            },
+            4 => {
+                self.spr_ram_io = value;
+                println!("[PPU WRITE $2004 OAMDATA] ${:02X} => sprite {} byte {}",
+                         value, self.spr_ram_addr >> 2, self.spr_ram_addr & 3);
+            },
             // if you write to 2005 you are writing a scroll position
             // even though its the same memory as 0x2006.
             // first write  (X):  byte bits 7-3 → register bits 4-0
@@ -100,12 +124,18 @@ impl PpuRegisters {
                     // clear bits 0-4 so we can replace with the new value
                     self.vram_addr_or_scroll &= !0x001F;
                     self.vram_addr_or_scroll |= (value >> 3) as u16;
+
+                    println!("[PPU WRITE $2005 PPUSCROLL X] scroll_x = {} px (coarse tile {}, fine {})",
+                             value, value >> 3, value & 7);
                 } else {
                     // second write: Y scroll
                     self.vram_addr_or_scroll &= !0x73E0;                       // clear bits 5-9 and 12-14
                     self.vram_addr_or_scroll |= ((value >> 3) as u16) << 5;    // coarse Y
                     self.vram_addr_or_scroll |= ((value & 7) as u16) << 12;    // fine Y
+                    println!("[PPU WRITE $2005 PPUSCROLL Y] scroll_y = {} px (coarse tile {}, fine {})",
+                             value, value >> 3, value & 7);
                 }
+
                 self.addr_write_high_bit = !self.addr_write_high_bit;
             }
 
@@ -124,6 +154,10 @@ impl PpuRegisters {
                 }
 
                 self.vram_addr_or_scroll = self.vram_addr_or_scroll | bigvalue;
+
+                let half = if self.addr_write_high_bit { "high" } else { "low" };
+                println!("[PPU WRITE $2006 PPUADDR {}] value=${:02X} => vram address now ${:04X}",
+                         half, value, self.vram_addr_or_scroll);
                 self.addr_write_high_bit = !self.addr_write_high_bit;
             },
             // 0x2007 writes to a register that then writes to ppu memory at the vram address that
@@ -131,18 +165,30 @@ impl PpuRegisters {
             7 => {
                 self.vram_io = value;
 
-                println!("we should be writing memory to ppu but we havent implemented yet");
 
                 // if bit 2 of $2000 is set then we increment the vram address by 32
                 let mut increment = 1;
                 if((self.ppu_control_1 & 4) > 0) {
                     increment = 0x20;
                 }
+
+                println!("[PPU WRITE $2007 PPUDATA] value=${:02X} => vram ${:04X} ({}), then address += {}",
+                         value, self.vram_addr_or_scroll,
+                         vram_region(self.vram_addr_or_scroll), increment);
                 // there is only 14 address bits so we need to mask the last two
                 self.vram_addr_or_scroll = self.vram_addr_or_scroll.wrapping_add(increment) & 0x3FFF;
             },
             _ => unreachable!(),
         }
+    }
+}
+
+fn vram_region(addr: u16) -> &'static str {
+    match addr & 0x3FFF {
+        0x0000..=0x1FFF => "pattern table",
+        0x2000..=0x2FFF => "nametable",
+        0x3000..=0x3EFF => "nametable mirror",
+        _ => "palette",
     }
 }
 

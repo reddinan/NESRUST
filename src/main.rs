@@ -40,11 +40,13 @@ fn main() {
         i = i+1;
     }
     bus.request_nmi();
-    while(i < 40) {
+    while(i < 4000) {
         cpu.step(&mut bus);
         println!("{:?}", cpu);
         i = i+1;
     }
+    
+    println!("bye");
 }
 
 fn print_rom_information(path: &str, cartridge: &dyn Cartridge) {

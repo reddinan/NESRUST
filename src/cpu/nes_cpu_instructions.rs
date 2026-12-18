@@ -4,74 +4,164 @@ use std::process::exit;
 
 // Represents a cpu instruction in the NES. Returns a u8 value indicating extra cpu cycles
 // that were required due to page changes or branching
-pub(super) type NesCpuInstruction = fn(&mut NesCPU, &mut dyn MemoryBus, args: u16)->u8;
+pub(super) type NesCpuInstruction = fn(&mut NesCPU, &mut dyn MemoryBus, args: u16) -> u8;
 
-pub(super) fn sei(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16)->u8 {
+pub(super) fn sei(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) -> u8 {
     cpu.status.insert(StatusFlags::INTERRUPTS_DISABLED);
     0
 }
 
-pub(super) fn cld(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16)->u8 {
+pub(super) fn cld(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) -> u8 {
     cpu.status.remove(StatusFlags::DECIMAL_ENABLED);
     0
 }
 
-pub(super) fn sta(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16)->u8 {
+pub(super) fn sta(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) -> u8 {
     bus.write(arg, cpu.accumulator);
     0
 }
 
-pub(super) fn txs(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16)->u8 {
+pub(super) fn txs(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) -> u8 {
     cpu.stack_ptr = cpu.index_x;
     0
 }
 
-pub(super) fn lda(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16)->u8 {
+pub(super) fn lda(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) -> u8 {
+    cpu.accumulator = load_register(cpu, bus, arg);
+    0
+}
+
+pub(super) fn ldy(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) -> u8 {
+    cpu.index_y = load_register(cpu, bus, arg);
+    0
+}
+
+pub(super) fn ldx(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) -> u8 {
+    cpu.index_x = load_register(cpu, bus, arg);
+    0
+}
+
+fn load_register(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) -> u8 {
     let val: u8 = bus.read(arg);
-    cpu.accumulator = val;
+    println!("Loading {:02x} into register", val);
+    set_zero_negative_flags(cpu, val);
+    val
+}
+
+fn set_zero_negative_flags(cpu: &mut NesCPU, val: u8) {
     // If the value is zero we set the zero flag
     cpu.status.set(StatusFlags::ZERO, val == 0);
     // If the top bit is high we set the negative flag
     cpu.status.set(StatusFlags::NEGATIVE, val & 0x80 != 0);
-    0
 }
 
-pub(super) fn ldx(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16)->u8 {
-    let val: u8 = bus.read(arg);
-    cpu.index_x = val;
-    // If the value is zero we set the zero flag
-    cpu.status.set(StatusFlags::ZERO, val == 0);
-    // If the top bit is high we set the negative flag
-    cpu.status.set(StatusFlags::NEGATIVE, val & 0x80 != 0);
-    0
+/****************
+BRANCHING INSTRUCTIONS
+ */
+
+pub(super) fn bmi(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) -> u8 {
+    branch(cpu.status.contains(StatusFlags::NEGATIVE), cpu, arg)
 }
 
-pub(super) fn bpl(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16)->u8 {
+pub(super) fn beq(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) -> u8 {
+    branch(cpu.status.contains(StatusFlags::ZERO), cpu, arg)
+}
+
+pub(super) fn bne(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) -> u8 {
+    branch(!cpu.status.contains(StatusFlags::ZERO), cpu, arg)
+}
+
+pub(super) fn bpl(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) -> u8 {
+    branch(!cpu.status.contains(StatusFlags::NEGATIVE), cpu, arg)
+}
+
+pub(super) fn bvc(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) -> u8 {
+    branch(!cpu.status.contains(StatusFlags::OVERFLOW), cpu, arg)
+}
+
+pub(super) fn bvs(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) -> u8 {
+    branch(cpu.status.contains(StatusFlags::OVERFLOW), cpu, arg)
+}
+
+pub(super) fn bcc(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) -> u8 {
+    branch(!cpu.status.contains(StatusFlags::CARRY), cpu, arg)
+}
+
+pub(super) fn bcs(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) -> u8 {
+    branch(cpu.status.contains(StatusFlags::CARRY), cpu, arg)
+}
+
+fn branch(checked_value: bool, cpu: &mut NesCPU, arg: u16) -> u8 {
+let old_pc = cpu.program_counter;
     let signedRelative = arg as u8 as i8;
     let mut extra_cycles = 0;
-    if(!cpu.status.contains(StatusFlags::NEGATIVE)) {
-        cpu.program_counter = cpu.program_counter.wrapping_add_signed(signedRelative as i16);
-        extra_cycles = 1;
-        println!("Branching to {:02x}", cpu.program_counter);
-    }
-    else { println!("No branch"); }
 
-    extra_cycles + cpu.calculate_page_break()
+    // You do the actual branch check in the top level method this allows us to reuse the code
+    if (checked_value) {
+        cpu.program_counter = cpu
+            .program_counter
+            .wrapping_add_signed(signedRelative as i16);
+        extra_cycles = 1;
+
+        // Checks if the current action crossed over to a new page.
+        // Returns the number of cycles that this action took
+        if (old_pc & 0xFF00 != cpu.program_counter & 0xFF00) {
+            extra_cycles += 1;
+        }
+
+        println!("Following branch  pc:{:02x}", cpu.program_counter);
+    } else {
+        println!("No branch");
+    }
+
+    extra_cycles
 }
 
-pub(super) fn and(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16)->u8 {
+/*
+BITWISE INSTRUCTIONS
+ */
+pub(super) fn and(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) -> u8 {
     let val = bus.read(arg);
-    println!("Val is {val:02x}");
     cpu.accumulator &= val;
-    // If the value is zero we set the zero flag
-    cpu.status.set(StatusFlags::ZERO, cpu.accumulator == 0);
-    // If the top bit is high we set the negative flag
-    cpu.status.set(StatusFlags::NEGATIVE, cpu.accumulator & 0x80 != 0);
-
+    set_zero_negative_flags(cpu, cpu.accumulator);
     0
 }
 
-pub(super) fn illegal(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16)->u8 {
+pub(super) fn ora(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) -> u8 {
+    let val = bus.read(arg);
+    cpu.accumulator |= val;
+    set_zero_negative_flags(cpu, cpu.accumulator);
+    0
+}
+
+pub(super) fn lsr(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) -> u8 {
+    let val = bus.read(arg);
+    cpu.accumulator >>= val;
+    set_zero_negative_flags(cpu, cpu.accumulator);
+    0
+}
+
+
+/*
+JUMP INSTRUCTIONS
+ */
+pub(super) fn jsr(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) -> u8 {
+    let return_address = cpu.program_counter.wrapping_sub(1);
+    cpu.stack_push(bus, (return_address >> 8) as u8);
+    cpu.stack_push(bus, (return_address & 0x00FF) as u8);
+    cpu.program_counter = arg;
+    0
+}
+
+pub(super) fn rts(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) -> u8 {
+    let mut return_address:u16 = cpu.stack_pull(bus) as u16;
+    return_address |= (cpu.stack_pull(bus) as u16) << 8;
+    cpu.program_counter = return_address.wrapping_add(1);
+    0
+}
+
+
+pub(super) fn illegal(cpu: &mut NesCPU, bus: &mut dyn MemoryBus, arg: u16) -> u8 {
     println!("Illegal instruction called");
     exit(0);
 }
